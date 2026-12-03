@@ -30,12 +30,33 @@ test('estado-tarea (github) uses the issue itself as the story when it has no pa
   assert.equal(JSON.parse(fs.readFileSync(historiaDe(raiz), 'utf8')).historias[0].historia.clave, 'org/app#38');
 });
 
-test('estado-tarea keeps an existing session story file', () => {
+test('estado-tarea appends a second story taken in the same session and keeps the first', () => {
+  const raiz = proyecto(GITHUB);
+  escribirSesion(raiz, 's1', { tareas: {} });
+  const previo = { actualizado: 'x', alertas: [], historias: [{ historia: { clave: 'org/docs#9', titulo: 'HU' }, subtareas: [{ clave: 'org/app#10', estado: 'Done' }] }] };
+  fs.writeFileSync(historiaDe(raiz), JSON.stringify(previo));
+  correr('estado-tarea.js', raiz, mover('Issue (org/app#12) movido a (In Progress)\n'), { env: verFalso(raiz, 'org/docs#3') });
+  assert.deepEqual(JSON.parse(fs.readFileSync(historiaDe(raiz), 'utf8')), {
+    ...previo,
+    historias: [...previo.historias, { historia: { clave: 'org/docs#3', titulo: '' }, subtareas: [] }],
+  });
+});
+
+test('estado-tarea leaves the session story file alone when the story is already in it', () => {
+  const raiz = proyecto(GITHUB);
+  escribirSesion(raiz, 's1', { tareas: {} });
+  const previo = { actualizado: 'x', alertas: [], historias: [{ historia: { clave: 'Org/Docs#3', titulo: 'HU' }, subtareas: [] }] };
+  fs.writeFileSync(historiaDe(raiz), JSON.stringify(previo));
+  correr('estado-tarea.js', raiz, mover('Issue (org/app#12) movido a (In Progress)\n'), { env: verFalso(raiz, 'org/docs#3') });
+  assert.deepEqual(JSON.parse(fs.readFileSync(historiaDe(raiz), 'utf8')), previo);
+});
+
+test('estado-tarea does not append the task itself as a story when its parent cannot be read', () => {
   const raiz = proyecto(GITHUB);
   escribirSesion(raiz, 's1', { tareas: {} });
   const previo = { actualizado: 'x', alertas: [], historias: [{ historia: { clave: 'org/docs#9', titulo: 'HU' }, subtareas: [] }] };
   fs.writeFileSync(historiaDe(raiz), JSON.stringify(previo));
-  correr('estado-tarea.js', raiz, mover('Issue (org/app#12) movido a (In Progress)\n'), { env: verFalso(raiz, 'org/docs#3') });
+  correr('estado-tarea.js', raiz, mover('Issue (org/app#12) movido a (In Progress)\n'), { env: { DUCK_TICKET_JS: path.join(raiz, 'no-existe.js') } });
   assert.deepEqual(JSON.parse(fs.readFileSync(historiaDe(raiz), 'utf8')), previo);
 });
 

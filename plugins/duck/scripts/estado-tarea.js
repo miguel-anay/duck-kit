@@ -95,19 +95,50 @@ function anotar(evento, cfg, clave, estado) {
 // Tomar una tarea no dejaba nada que el panel pudiera dibujar: su <session_id>-historia.json solo
 // lo creaba /duck:estado. Con GitHub, al pasar un issue a En Proceso y sin archivo, se crea con la
 // HU (el padre del issue, o el issue mismo si no tiene) y nada mas: el mod lo completa con
-// `ticket.js ver` en su refresco. Un archivo que ya existe no se toca: lo decidio /duck:estado.
+// `ticket.js ver` en su refresco.
+// Si el archivo ya existe, lo que trae se respeta: solo se agrega la HU cuando falta. Sin esto, la
+// segunda HU que toma una sesion nunca quedaba anotada, y push-con-issue no dejaba salir la rama de
+// su plan en el repo de docs. Si el padre no se puede leer, no se agrega nada: el issue mismo no es
+// la HU de un archivo que ya tiene otras.
 function sembrarHistoria(clave, sesion, cfg) {
   if (!/^[A-Za-z0-9_-]+$/.test(sesion)) return;
   const HISTORIA = path.join(cfg.dirEstado, `${sesion}-historia.json`);
-  if (fs.existsSync(HISTORIA)) return;
-  let historia = clave;
+  let previo = null;
+  if (fs.existsSync(HISTORIA)) {
+    try {
+      previo = JSON.parse(fs.readFileSync(HISTORIA, 'utf8'));
+    } catch {
+      return; // ilegible: no se pisa
+    }
+    if (!previo || typeof previo !== 'object') return;
+  }
+  const bloques = !previo ? [] : Array.isArray(previo.historias) ? previo.historias : previo.historia ? [previo] : null;
+  if (!bloques) return;
+  const igual = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
+  // Una tarea ya anotada (como HU o como sub-tarea) no necesita preguntarle nada a GitHub.
+  if (bloques.some((b) => igual(b?.historia?.clave, clave) || b?.subtareas?.some?.((s) => igual(s?.clave, clave)))) return;
+
+  let historia = null;
   try {
     const salida = execFileSync('node', [process.env.DUCK_TICKET_JS || TICKET_JS, 'ver', clave], { encoding: 'utf8', timeout: 15000 });
     historia = JSON.parse(salida).padre || clave;
   } catch {
-    /* sin red o sin gh: la historia es el issue mismo */
+    /* sin red o sin gh: la historia es el issue mismo, pero solo en un archivo nuevo */
+    if (previo) return;
+    historia = clave;
   }
-  const datos = { actualizado: new Date().toISOString(), alertas: [], historias: [{ historia: { clave: historia, titulo: '' }, subtareas: [] }] };
+  if (bloques.some((b) => igual(b?.historia?.clave, historia))) return;
+
+  const nuevo = { historia: { clave: historia, titulo: '' }, subtareas: [] };
+  const datos = !previo
+    ? { actualizado: new Date().toISOString(), alertas: [], historias: [nuevo] }
+    : Array.isArray(previo.historias)
+      ? { ...previo, historias: [...previo.historias, nuevo] }
+      : (() => {
+          // Forma anterior, de una sola historia en la raiz: pasa a la de varias.
+          const { historia: h, subtareas, ...resto } = previo;
+          return { ...resto, historias: [{ historia: h, subtareas: Array.isArray(subtareas) ? subtareas : [] }, nuevo] };
+        })();
   fs.mkdirSync(cfg.dirEstado, { recursive: true });
   const temporal = `${HISTORIA}.${process.pid}.tmp`;
   fs.writeFileSync(temporal, JSON.stringify(datos, null, 2) + '\n');
