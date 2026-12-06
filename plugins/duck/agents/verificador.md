@@ -36,6 +36,18 @@ proyecto:
 - **Una captura no es prueba por sí sola**: una herramienta puede salir con código 0 y una imagen
   en blanco cuando la sesión venció. Lo que prueba es un script que afirma y sale distinto de 0.
 
+## Lo que va a leer otro
+
+Mirá también lo que el cambio deja para quien venga después, y reportalo como hallazgo de gravedad
+`Baja`: no cambia tu `pass`, `partial` o `fail`, salvo el último punto.
+
+- Un nombre que dice otra cosa que lo que hace, o una función que hace dos cosas que no se adivinan
+  por su nombre.
+- Un mensaje de error o de salida que no dice qué pasó ni qué hacer.
+- **Un contrato que otros usan y cambió sin que la historia lo pidiera**: una API pública, un
+  formato de respuesta, una opción o un comando que se renombró o se sacó. Eso no es `Baja`: es un
+  defecto, y la verificación no puede quedar en `pass`.
+
 ## El test de pantalla es un escalón tuyo
 
 Si `.claude/duck.json` tiene `pruebas.e2e` para el repositorio del cambio, ese `comando` es uno de los

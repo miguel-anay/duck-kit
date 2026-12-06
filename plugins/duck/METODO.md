@@ -422,7 +422,7 @@ cada uno con su agente, y **cada repositorio elige cuáles corre** en `pruebas` 
 
 | Tipo | Agente | Qué busca | Qué necesita el repositorio |
 |---|---|---|---|
-| `adversarial` | `duck:adversario` | La entrada que rompe el código, y los tests que pasan sin probar nada | Nada: solo lee |
+| `adversarial` | `duck:adversario` | La entrada que rompe el código, el acceso sin permiso, lo que queda cuando algo falla a medias, y los tests que pasan sin probar nada | Nada: solo lee |
 | `propiedades` | `duck:propiedades` | Reglas que deben valer para toda entrada generada | Una librería de propiedades ya instalada |
 | `fuzz` | `duck:fuzz` | Caídas y cuelgues con entradas aleatorias, en tiempo acotado | Un arnés de fuzzing ya instalado |
 
