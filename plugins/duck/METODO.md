@@ -475,6 +475,8 @@ Judgment Day y `duck:adversario` leen a ciegas el mismo código. Quién la hace 
 | `"gentle-ai"` | La revisión nativa o Judgment Day | El tipo `adversarial` no corre en ningún repo, aunque esté en la lista. |
 | `"auto"` (por defecto) | Depende del cambio | Si el cambio va a pasar por gentle-ai, `duck:adversario` no se lanza; si no, corre. |
 
+Se cambia con `/duck:revision duck|gentle-ai|auto`: escribe `pruebas.revision` y muestra, por repo, el comando de gentle-ai que la persona corre.
+
 `duck:propiedades` y `duck:fuzz` corren en los tres casos, y antes de la revisión de gentle-ai: generan
 entradas, que es lo que una lectura no hace, y sus arreglos cambian el código que se revisa.
 
