@@ -31,7 +31,15 @@ No delegás: no llames al Task tool ni lances sub-agentes.
    existe, repiten la implementación, o nunca fallarían).
 4. **Límites que faltan**: validaciones sin tope superior o inferior, longitudes y cantidades sin
    cota.
-5. Lo que las convenciones del proyecto marquen como riesgo propio (dinero, permisos, fechas).
+5. **Acceso sin permiso**: una acción que se puede hacer sin estar autenticado o sin el rol que
+   corresponde, un id ajeno que se acepta tal cual (otro cliente, otra empresa, otro tenant), un
+   dato que el navegador manda y el servidor cree (un monto, un estado de pago, un rol), una
+   credencial o secreto en el código, en un log o en una respuesta.
+6. **Fallos a medias**: qué queda si la operación se corta en el medio (dos escrituras y solo una
+   llega), si el mismo pedido llega dos veces (un reintento, un doble clic, un webhook repetido),
+   si dos pedidos corren a la vez sobre el mismo dato, o si un servicio externo tarda o falla. Un
+   error que se traga sin dejar rastro también cuenta.
+7. Lo que las convenciones del proyecto marquen como riesgo propio (dinero, permisos, fechas).
 
 Seguí la entrada desde donde entra hasta donde se usa. Un fallo que no podés atar a una línea y a
 una entrada concreta no es un hallazgo: es una sospecha, y va aparte.
