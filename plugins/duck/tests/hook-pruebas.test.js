@@ -127,6 +127,7 @@ test('push-con-pruebas warns, never denies, naming the agents that have not run 
   assert.doesNotMatch(falta, /duck:adversario,/);
 
   correr('pruebas-anota.js', raiz, lanzar('duck:fuzz'));
+  reciboPara(raiz, 'feature/ABC-1-x');
   assert.equal(correr('push-con-pruebas.js', raiz, bash('git push', raiz)).stdout, '');
 });
 
@@ -194,6 +195,68 @@ test('push-con-pruebas checks the branch named in the push, not the one checked 
   ramaCon(raiz, 'feature/ABC-9-x', 'a.js');
   git(raiz, 'checkout', '-q', 'main');
   assert.match(contexto(correr('push-con-pruebas.js', raiz, bash('git push origin feature/ABC-9-x', raiz))), /feature\/ABC-9-x/);
+});
+
+// --- push-con-pruebas and the review receipt ---
+
+// Writes the receipt revision-recibo.js would leave for `rama` in the single-repo project.
+function reciboPara(raiz, rama, datos = {}) {
+  const dir = path.join(raiz, '.claude', 'estado', 'revision', encodeURIComponent(rama), '%2E');
+  fs.mkdirSync(dir, { recursive: true });
+  const revisado = git(raiz, 'rev-parse', rama).trim();
+  fs.writeFileSync(path.join(dir, 'recibo.json'), JSON.stringify({ carpeta: '.', rama, revisado, estado: 'aprobado', abiertos: [], hallazgos: [], ...datos }));
+}
+const SOLO_ADV = { defecto: ['adversarial'] };
+
+test('push-con-pruebas warns when duck:adversario ran but the review has no receipt', () => {
+  const raiz = proyecto({ ...JIRA, pruebas: SOLO_ADV });
+  ramaCon(raiz, 'feature/ABC-1-x', 'a.js');
+  correr('pruebas-anota.js', raiz, lanzar('duck:adversario'));
+  const r = correr('push-con-pruebas.js', raiz, bash('git push', raiz));
+  assert.ok(!negado(r));
+  assert.match(contexto(r), /sin recibo/i);
+  assert.match(contexto(r), /revision-recibo\.js/);
+});
+
+test('push-con-pruebas is silent with an approved receipt for the exact tree being pushed', () => {
+  const raiz = proyecto({ ...JIRA, pruebas: SOLO_ADV });
+  ramaCon(raiz, 'feature/ABC-1-x', 'a.js');
+  correr('pruebas-anota.js', raiz, lanzar('duck:adversario'));
+  reciboPara(raiz, 'feature/ABC-1-x');
+  assert.equal(correr('push-con-pruebas.js', raiz, bash('git push', raiz)).stdout, '');
+});
+
+test('push-con-pruebas warns about an open review, naming its open findings', () => {
+  const raiz = proyecto({ ...JIRA, pruebas: SOLO_ADV });
+  ramaCon(raiz, 'feature/ABC-1-x', 'a.js');
+  correr('pruebas-anota.js', raiz, lanzar('duck:adversario'));
+  reciboPara(raiz, 'feature/ABC-1-x', {
+    estado: 'abierto',
+    abiertos: ['H1', 'H3'],
+    correcciones: ['c'],
+    hallazgos: [
+      { id: 'H1', veredicto: 'aceptado', resultado: 'sigue', motivo: 'm' },
+      { id: 'H2', veredicto: 'aceptado', resultado: 'corregido', motivo: 'm' },
+      { id: 'H3', veredicto: 'no-concluyente', motivo: 'm' },
+    ],
+  });
+  const r = correr('push-con-pruebas.js', raiz, bash('git push', raiz));
+  assert.ok(!negado(r));
+  assert.match(contexto(r), /abierta.*H1, H3/);
+  assert.doesNotMatch(contexto(r), /H2/);
+});
+
+test('push-con-pruebas warns when the branch changed after the review', () => {
+  const raiz = proyecto({ ...JIRA, pruebas: SOLO_ADV });
+  ramaCon(raiz, 'feature/ABC-1-x', 'a.js');
+  correr('pruebas-anota.js', raiz, lanzar('duck:adversario'));
+  reciboPara(raiz, 'feature/ABC-1-x');
+  fs.writeFileSync(path.join(raiz, 'b.js'), 'y\n');
+  git(raiz, 'add', 'b.js');
+  git(raiz, 'commit', '-q', '-m', 'despues');
+  const r = correr('push-con-pruebas.js', raiz, bash('git push', raiz));
+  assert.ok(!negado(r));
+  assert.match(contexto(r), /cambió después de la revisión: b\.js/);
 });
 
 // --- pruebas.cuando: 'riesgo' ---
@@ -269,4 +332,41 @@ test('push-con-pruebas gives the screen-test warning next to the missing test ag
   const texto = contexto(pushDe({ ...E2E, defecto: ['fuzz'] }, ['src/Pantalla.vue']));
   assert.match(texto, /duck:fuzz/);
   assert.match(texto, /toca pantalla/);
+});
+
+// The real chain: snapshot, receipt, commit, push.
+function cadenaReal() {
+  const raiz = proyecto({ ...JIRA, pruebas: { defecto: ['adversarial'] } });
+  fs.writeFileSync(path.join(raiz, '.gitignore'), '.claude/\n');
+  repo(raiz, 'main', []);
+  git(raiz, 'add', '.gitignore');
+  git(raiz, 'commit', '-q', '-m', 'inicio');
+  git(raiz, 'checkout', '-q', '-b', 'feature/ABC-1-x');
+  fs.writeFileSync(path.join(raiz, 'a.js'), 'x\n');
+  fs.writeFileSync(path.join(raiz, 'borrador.txt'), 'notas sueltas\n'); // reviewed, never committed
+  const f = correr('revision-foto.js', raiz, null);
+  assert.equal(f.status, 0, f.stderr);
+  const candidato = JSON.parse(fs.readFileSync(path.join(f.stdout.match(/^Foto: (.+)$/m)[1], 'foto.json'), 'utf8')).candidato;
+  const archivo = path.join(raiz, '.claude', 'resultado.json');
+  fs.writeFileSync(archivo, JSON.stringify({ candidato, hallazgos: [] }));
+  const r = correr('revision-recibo.js', raiz, null, { args: [archivo] });
+  assert.equal(r.status, 0, r.stderr);
+  correr('pruebas-anota.js', raiz, lanzar('duck:adversario'));
+  git(raiz, 'add', 'a.js');
+  git(raiz, 'commit', '-q', '-m', 'cambio');
+  return raiz;
+}
+
+test('push-con-pruebas accepts a reviewed change committed without the scratch files that were in the snapshot', () => {
+  const raiz = cadenaReal();
+  assert.equal(correr('push-con-pruebas.js', raiz, bash('git push', raiz)).stdout, '');
+});
+
+test('push-con-pruebas names the file that changed after the review in the real chain', () => {
+  const raiz = cadenaReal();
+  fs.writeFileSync(path.join(raiz, 'a.js'), 'otra cosa\n');
+  git(raiz, 'commit', '-qam', 'despues');
+  const r = correr('push-con-pruebas.js', raiz, bash('git push', raiz));
+  assert.ok(!negado(r));
+  assert.match(contexto(r), /cambió después de la revisión.*a\.js/s);
 });

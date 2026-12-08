@@ -208,6 +208,8 @@ Claude los usa solo; no hace falta invocarlos. Cada uno hace una cosa y devuelve
 | `duck:escritor` | Implementa un cambio ya decidido, con sus tests. | Código y tests |
 | `duck:verificador` | Corre la suite y contrasta el resultado con lo que pedía el ticket. | No |
 | `duck:adversario` | Busca la entrada que rompe el código y los tests que pasan sin probar nada. | No |
+| `duck:refutador` | Intenta tumbar los hallazgos graves del adversario y separa los del cambio de los que ya estaban. | No |
+| `duck:validador` | Comprueba que cada hallazgo corregido quedó cubierto por un test, y que la corrección no tocó de más. | No |
 | `duck:propiedades` | Escribe tests basados en propiedades con la librería que el repo ya tiene. | Solo tests |
 | `duck:fuzz` | Corre fuzzing local, en tiempo acotado, sobre lo que recibe datos de afuera. | Solo arnés y casos de regresión |
 
@@ -248,8 +250,12 @@ Qué tener en cuenta:
 
 - **Ninguno corrige el código de la aplicación.** Lo que encuentran lo arregla `duck:escritor`, con un
   test por cada fallo.
-- **`duck:adversario` corre dos veces en paralelo** y sin ver la conversación, para no heredar los puntos
-  ciegos de quien escribió el código. La sesión principal reproduce cada fallo y decide si es real.
+- **`duck:adversario` corre dos veces en paralelo**, sin ver la conversación, sobre una foto congelada
+  del cambio (`revision-foto.js`), para no heredar los puntos ciegos de quien escribió el código. Los
+  hallazgos graves pasan por `duck:refutador`, la sesión principal reproduce lo que se sostuvo, y lo
+  aceptado se corrige una vez (dos como mucho) y lo valida `duck:validador`. `revision-recibo.js`
+  registra cómo terminó, y el push avisa si falta el recibo, quedó abierto o la rama cambió después.
+  El detalle está en METODO.md §9.
 - **`duck:propiedades` y `duck:fuzz` no instalan nada.** Si el repo no tiene la librería o el arnés,
   avisan y proponen cuál agregar; sumarla es decisión del proyecto.
 - **Si te olvidás de alguno, duck avisa en el push.** No lo bloquea: te dice qué agentes de los que

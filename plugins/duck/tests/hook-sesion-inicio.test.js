@@ -38,6 +38,13 @@ test('sesion-inicio names the test agents each repo runs, and only for repos tha
   assert.doesNotMatch(texto, /- docs:/);
 });
 
+test('sesion-inicio gives the frozen-snapshot review steps only when a repo runs duck:adversario', () => {
+  const conAdv = contexto(correr('sesion-inicio.js', proyecto({ ...JIRA, pruebas: { defecto: ['adversarial'] } }), {}));
+  assert.match(conAdv, /revision-foto\.js.*duck:refutador.*duck:validador.*revision-recibo\.js/);
+  const sinAdv = contexto(correr('sesion-inicio.js', proyecto({ ...JIRA, pruebas: { defecto: ['fuzz'] } }), {}));
+  assert.doesNotMatch(sinAdv, /revision-foto\.js/);
+});
+
 test('sesion-inicio says nothing about test agents when no repo has test types', () => {
   const raiz = proyecto({ ...JIRA, pruebas: { defecto: [], repos: { api: [] } } });
   assert.equal(correr('sesion-inicio.js', raiz, {}).stdout, '');

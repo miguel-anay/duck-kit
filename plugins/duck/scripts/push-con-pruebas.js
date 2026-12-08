@@ -7,9 +7,13 @@
 // No bloquea porque todavia hay saltos legitimos que no puede ver: con pruebas.revision 'auto', la
 // revision de gentle-ai reemplaza a duck:adversario. Por eso deja un aviso al agente y otro a la
 // persona, y el push sigue. Una rama que solo toca documentacion no pide nada.
+//
+// Si duck:adversario corrio, mira tambien el recibo de la revision (revision-recibo.js): avisa si no
+// lo hay, si quedo abierta, o si algun archivo que la rama cambia no es el que se reviso. Tampoco bloquea: el recibo
+// informa, y la entrega la decide la persona.
 
 const { execFileSync } = require('child_process');
-const { hook, tramosConCwd, pushDe, ramaDe, carpetaDe, pruebasDe, revisionDe, cuandoDe, e2eDe, leerPruebas, AGENTES_PRUEBA } = require('./config');
+const { hook, tramosConCwd, pushDe, ramaDe, carpetaDe, pruebasDe, revisionDe, cuandoDe, e2eDe, leerPruebas, leerRecibo, AGENTES_PRUEBA } = require('./config');
 
 // Lo que nunca cambia el comportamiento. Un .txt puede ser requirements.txt o CMakeLists.txt, y un
 // .svg puede llevar script: cuentan como codigo.
@@ -32,7 +36,9 @@ function revisar(tramo, cwd, cfg) {
   const rama = push.origen === 'HEAD' ? ramaDe(push.dir) : push.origen;
   if (!rama || [cfg.git.ramaBase, 'main', 'master'].includes(rama)) return null;
 
-  return [agentesQueFaltan(push.dir, rama, carpeta, cfg), pantallaSinTest(push.dir, rama, carpeta, cfg)].filter(Boolean).join('\n\n') || null;
+  return [agentesQueFaltan(push.dir, rama, carpeta, cfg), reciboDeRevision(push.dir, rama, carpeta, cfg), pantallaSinTest(push.dir, rama, carpeta, cfg)]
+    .filter(Boolean)
+    .join('\n\n') || null;
 }
 
 function agentesQueFaltan(dir, rama, carpeta, cfg) {
@@ -55,6 +61,47 @@ function agentesQueFaltan(dir, rama, carpeta, cfg) {
     lineas.push('duck:adversario no hace falta si este cambio paso por la revision nativa de gentle-ai o por Judgment Day.');
   }
   return lineas.join('\n');
+}
+
+// El recibo de la revision a ciegas de duck (METODO.md §9), cuando duck:adversario corrio para la
+// rama. Sin adversario no se dice nada: eso ya lo avisa agentesQueFaltan.
+function reciboDeRevision(dir, rama, carpeta, cfg) {
+  if (!pruebasDe(cfg, carpeta).includes('adversarial') || !leerPruebas(cfg, rama).adversarial) return null;
+  if (!motivoDe(dir, rama, cfg)) return null;
+  const recibo = leerRecibo(cfg, rama, carpeta);
+  const aviso = (texto) => [`duck: ${texto}`, 'Es un aviso: el push sigue. Decile a la persona qué falta.'].join('\n');
+  if (!recibo) {
+    return aviso(
+      `duck:adversario corrió para la rama ${rama}, pero la revisión quedó sin recibo (METODO.md §9): ` +
+        'registrá cómo terminó con revision-recibo.js, sobre la foto que leyeron los revisores.'
+    );
+  }
+  if (recibo.estado !== 'aprobado') {
+    const abiertos = Array.isArray(recibo.abiertos) ? recibo.abiertos : [];
+    return aviso(`la revisión de la rama ${rama} quedó abierta${abiertos.length ? `: ${abiertos.join(', ')}` : ''}.`);
+  }
+  const distintos = cambiadosDesdeLaRevision(dir, rama, recibo.revisado, cfg);
+  if (distintos.length) {
+    const lista = distintos.slice(0, 10).join(', ') + (distintos.length > 10 ? ` y ${distintos.length - 10} más` : '');
+    return aviso(`la rama ${rama} cambió después de la revisión: ${lista} no es lo que se revisó. Lo nuevo no pasó por la revisión.`);
+  }
+  return null;
+}
+
+// Archivos que la rama cambia contra la base y que no estan igual en la foto revisada. Lo que la foto
+// tenia y la rama no lleva (un borrador sin commitear) no cuenta: no sale con el push. Sin la foto
+// (barrida, o un recibo viejo) no hay contra que comparar, y no se dice nada.
+function cambiadosDesdeLaRevision(dir, rama, revisado, cfg) {
+  const base = baseDe(dir, rama, cfg.git.ramaBase);
+  if (!base || !/^[0-9a-f]{40}$/.test(String(revisado || ''))) return [];
+  try {
+    git(dir, ['cat-file', '-e', `${revisado}^{commit}`]);
+  } catch {
+    return [];
+  }
+  const lista = (args) => new Set(git(dir, ['diff', '--name-only', '--no-renames', ...args]).split('\n').filter(Boolean));
+  const deLaRama = lista([`${base}...${rama}`]);
+  return [...lista([revisado, rama])].filter((ruta) => deLaRama.has(ruta)).sort();
 }
 
 // Una rama que toca pantalla lleva su test de pantalla en el mismo PR (METODO.md §10). Avisa cuando

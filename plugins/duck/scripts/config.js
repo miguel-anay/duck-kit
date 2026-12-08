@@ -595,6 +595,54 @@ function barrerPruebasViejas(cfg) {
   }
 }
 
+// --- Revision a ciegas: .claude/estado/revision/<rama>/<carpeta>/ (METODO.md §9) ---
+// <foto>/foto.json + cambio/ y base/ por cada foto que saca revision-foto.js, y recibo.json con el
+// resultado que registra revision-recibo.js. Por rama y repo, como las pruebas: el push puede salir
+// en otra sesion.
+
+// Las fotos viven dos niveles debajo de la raiz: <rama>/<repo>/<foto>.
+const NIVEL_FOTO = 2;
+
+function raizRevision(cfg) {
+  return path.join(path.dirname(cfg.dirEstado), 'revision');
+}
+
+function dirRevision(cfg, rama, carpeta) {
+  // '.' se escribe %2E: path.join lo borraria, y el proyecto de un solo repo quedaria un nivel mas arriba.
+  const repo = carpeta === '.' ? '%2E' : encodeURIComponent(carpeta);
+  return path.join(raizRevision(cfg), encodeURIComponent(rama), repo);
+}
+
+// La foto cuyo commit empieza con `sha` (7 caracteres o mas), o null.
+function leerFoto(cfg, rama, carpeta, sha) {
+  const corto = String(sha || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{7,40}$/.test(corto)) return null;
+  const dir = dirRevision(cfg, rama, carpeta);
+  let nombres = [];
+  try {
+    nombres = fs.readdirSync(dir).filter((n) => n.startsWith(corto.slice(0, 12)) || corto.startsWith(n));
+  } catch {
+    return null;
+  }
+  for (const nombre of nombres) {
+    try {
+      const foto = JSON.parse(fs.readFileSync(path.join(dir, nombre, 'foto.json'), 'utf8'));
+      if (foto.candidato && foto.candidato.startsWith(corto)) return { ...foto, dir: path.join(dir, nombre) };
+    } catch {
+      /* no es una foto: se sigue */
+    }
+  }
+  return null;
+}
+
+function leerRecibo(cfg, rama, carpeta) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dirRevision(cfg, rama, carpeta), 'recibo.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 // --- Estado de la sesion: <dirEstado>/<session_id>.json = { tareas, modo, ... } ---
 
 const ID_SESION = /^[A-Za-z0-9_-]+$/;
@@ -773,6 +821,11 @@ module.exports = {
   e2eDe,
   leerPruebas,
   anotarPrueba,
+  dirRevision,
+  raizRevision,
+  NIVEL_FOTO,
+  leerFoto,
+  leerRecibo,
   carpetaDe,
   AGENTES_PRUEBA,
   referenciaIssue,
