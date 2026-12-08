@@ -422,7 +422,7 @@ cada uno con su agente, y **cada repositorio elige cuáles corre** en `pruebas` 
 
 | Tipo | Agente | Qué busca | Qué necesita el repositorio |
 |---|---|---|---|
-| `adversarial` | `duck:adversario` | La entrada que rompe el código, el acceso sin permiso, lo que queda cuando algo falla a medias, y los tests que pasan sin probar nada | Nada: solo lee |
+| `adversarial` | `duck:adversario` (con `duck:refutador` y `duck:validador`) | La entrada que rompe el código, el acceso sin permiso, lo que queda cuando algo falla a medias, y los tests que pasan sin probar nada | Nada: solo lee |
 | `propiedades` | `duck:propiedades` | Reglas que deben valer para toda entrada generada | Una librería de propiedades ya instalada |
 | `fuzz` | `duck:fuzz` | Caídas y cuelgues con entradas aleatorias, en tiempo acotado | Un arnés de fuzzing ya instalado |
 
@@ -453,13 +453,40 @@ dos distintos:
 - **Qué técnica aplica, lo decide el agente.** Dado que hay riesgo, de los agentes de ese repositorio
   se lanzan los que sirven para lo que cambió, y el reporte dice cuáles no y por qué.
 
-**La revisión adversarial tiene tres roles.** El hilo principal lanza `duck:adversario` **dos veces en
-paralelo**, cada uno con la lista de archivos del cambio y nada de la conversación, para que no hereden
-los puntos ciegos de quien lo escribió. Después hace de **juez**: intenta reproducir cada fallo y lo
-deja `ACEPTADO` (es real y los tests no lo cubrían) o `RECHAZADO` (falso positivo, o lo controla la
-infraestructura), con el motivo, en una tabla.
+**La revisión adversarial va sobre una foto, y la discute alguien que no escribió el código.** En orden:
 
-**Ninguno de los tres corrige.** Cada fallo aceptado, cada contraejemplo y cada caída va a
+1. **Foto.** `node "${CLAUDE_PLUGIN_ROOT}/scripts/revision-foto.js" [repo]` congela el cambio: lo
+   commiteado, lo que está en stage, lo que no, y los archivos nuevos, sin tocar el índice ni el árbol
+   de trabajo. Deja en `.claude/estado/revision/<rama>/<repo>/<sha>/` cada archivo cambiado (`cambio/`)
+   y cómo estaba en la base (`base/`). Los revisores leen de ahí: lo que se siga editando no cambia lo
+   que revisan, y el recibo dice exactamente qué se revisó.
+2. **Dos adversarios.** El hilo principal lanza `duck:adversario` **dos veces en paralelo**, cada uno
+   con la carpeta de la foto y nada de la conversación, para que no hereden los puntos ciegos de quien
+   lo escribió.
+3. **Refutador.** Los hallazgos de gravedad `Alta` o `Media` van juntos a **un** `duck:refutador`, también
+   a ciegas: intenta tumbar cada uno y dice si lo trajo el cambio o ya estaba (`base/`). Los de gravedad
+   `Baja` no pasan por él.
+4. **Juez.** El hilo principal intenta reproducir cada hallazgo que se sostuvo y deja cada uno en una
+   tabla, con el motivo: `aceptado` (es real, lo trajo el cambio y los tests no lo cubrían),
+   `rechazado` (falso positivo, o lo controla la infraestructura), `refutado` (lo tumbó el refutador),
+   `previo` (ya estaba antes del cambio: no se arregla en esta rama, se anota para seguimiento) o
+   `no-concluyente` (falta algo que no se ve desde el código: lo decide la persona).
+5. **Una corrección.** Todos los `aceptado` van **juntos** a `duck:escritor`, que escribe primero el test
+   de cada uno y después el arreglo. Después, `revision-foto.js [repo] --desde <foto>` fotografía la
+   corrección y `duck:validador` la revisa a ciegas: cada hallazgo queda `CORREGIDO` (un test lo cubre
+   y fallaba sin el arreglo) o `SIGUE`, y lo que la corrección tocó de más se anota como fuera de alcance.
+6. **Una segunda, solo si hace falta.** Si algún hallazgo `SIGUE`, se corrige solo ese, con otra foto
+   `--desde` la anterior y otra validación limitada a él. Un hallazgo nuevo que aparezca validando no
+   abre otra corrección: va al reporte. No hay tercera: lo que siga fallando queda abierto y se le dice
+   a la persona.
+7. **Recibo.** `node "${CLAUDE_PLUGIN_ROOT}/scripts/revision-recibo.js" <resultado.json>` registra la
+   foto revisada, las fotos de corrección y el veredicto de cada hallazgo (con `resultado` y, si hubo
+   segunda, `trasPrimera`). Queda `aprobado` si todo `aceptado` quedó corregido y no hay
+   `no-concluyente`; si no, `abierto`. El script rechaza un recibo que no cierra: una foto que no
+   existe, una corrección que no es `--desde` la anterior, una segunda corrección sin un hallazgo que
+   haya seguido fallando, o una tercera.
+
+**Ninguno de los agentes de pruebas corrige.** Cada fallo aceptado, cada contraejemplo y cada caída va a
 `duck:escritor`, que escribe primero el test que lo cubre y después el arreglo. Si el repositorio
 tiene `propiedades`, un fallo sobre un validador, un parser o un cálculo se fija como propiedad y no
 como ejemplo suelto. `duck:propiedades` y `duck:fuzz` no instalan su herramienta: si falta, devuelven
@@ -487,7 +514,10 @@ ese repositorio y **avisa** si falta alguno; el push sigue. No avisa en la rama 
 solo toca documentación o imágenes. Es un aviso y no un bloqueo por lo que el hook no puede ver:
 
 - Con `revision: "auto"`, la revisión de gentle-ai reemplaza a `duck:adversario`, y ese salto es válido.
-- Sabe que el agente corrió, no que se arregló lo que encontró.
+- Sabe que el agente corrió. Si fue `duck:adversario`, mira además el recibo de la revisión: avisa si
+  no hay, si quedó `abierto` (con los hallazgos que faltan), o si la rama cambió después de revisarla
+  (el árbol que se empuja no es el del recibo). Lo nuevo no pasó por la revisión.
+- De `duck:propiedades` y `duck:fuzz` sabe que corrieron, no que se arregló lo que encontraron.
 - Una anotación vale 30 días para esa rama. Si después de correr el agente la rama sumó trabajo nuevo,
   el hook no lo distingue de los commits que arreglan lo que el agente encontró, y no vuelve a avisar.
 - Un agente lanzado en segundo plano se anota al lanzarlo, antes de saber si devolvió `blocked`.

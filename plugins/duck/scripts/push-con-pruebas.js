@@ -7,9 +7,13 @@
 // No bloquea porque todavia hay saltos legitimos que no puede ver: con pruebas.revision 'auto', la
 // revision de gentle-ai reemplaza a duck:adversario. Por eso deja un aviso al agente y otro a la
 // persona, y el push sigue. Una rama que solo toca documentacion no pide nada.
+//
+// Si duck:adversario corrio, mira tambien el recibo de la revision (revision-recibo.js): avisa si no
+// lo hay, si quedo abierta, o si la rama cambio despues de revisarla. Tampoco bloquea: el recibo
+// informa, y la entrega la decide la persona.
 
 const { execFileSync } = require('child_process');
-const { hook, tramosConCwd, pushDe, ramaDe, carpetaDe, pruebasDe, revisionDe, cuandoDe, e2eDe, leerPruebas, AGENTES_PRUEBA } = require('./config');
+const { hook, tramosConCwd, pushDe, ramaDe, carpetaDe, pruebasDe, revisionDe, cuandoDe, e2eDe, leerPruebas, leerRecibo, AGENTES_PRUEBA } = require('./config');
 
 // Lo que nunca cambia el comportamiento. Un .txt puede ser requirements.txt o CMakeLists.txt, y un
 // .svg puede llevar script: cuentan como codigo.
@@ -32,7 +36,9 @@ function revisar(tramo, cwd, cfg) {
   const rama = push.origen === 'HEAD' ? ramaDe(push.dir) : push.origen;
   if (!rama || [cfg.git.ramaBase, 'main', 'master'].includes(rama)) return null;
 
-  return [agentesQueFaltan(push.dir, rama, carpeta, cfg), pantallaSinTest(push.dir, rama, carpeta, cfg)].filter(Boolean).join('\n\n') || null;
+  return [agentesQueFaltan(push.dir, rama, carpeta, cfg), reciboDeRevision(push.dir, rama, carpeta, cfg), pantallaSinTest(push.dir, rama, carpeta, cfg)]
+    .filter(Boolean)
+    .join('\n\n') || null;
 }
 
 function agentesQueFaltan(dir, rama, carpeta, cfg) {
@@ -55,6 +61,42 @@ function agentesQueFaltan(dir, rama, carpeta, cfg) {
     lineas.push('duck:adversario no hace falta si este cambio paso por la revision nativa de gentle-ai o por Judgment Day.');
   }
   return lineas.join('\n');
+}
+
+// El recibo de la revision a ciegas de duck (METODO.md §9), cuando duck:adversario corrio para la
+// rama. Sin adversario no se dice nada: eso ya lo avisa agentesQueFaltan.
+function reciboDeRevision(dir, rama, carpeta, cfg) {
+  if (!pruebasDe(cfg, carpeta).includes('adversarial') || !leerPruebas(cfg, rama).adversarial) return null;
+  if (!motivoDe(dir, rama, cfg)) return null;
+  const recibo = leerRecibo(cfg, rama, carpeta);
+  const aviso = (texto) => [`duck: ${texto}`, 'Es un aviso: el push sigue. Decile a la persona qué falta.'].join('\n');
+  if (!recibo) {
+    return aviso(
+      `duck:adversario corrió para la rama ${rama}, pero la revisión quedó sin recibo (METODO.md §9): ` +
+        'registrá cómo terminó con revision-recibo.js, sobre la foto que leyeron los revisores.'
+    );
+  }
+  if (recibo.estado !== 'aprobado') {
+    const hallazgos = Array.isArray(recibo.hallazgos) ? recibo.hallazgos : [];
+    const corregidas = Array.isArray(recibo.correcciones) && recibo.correcciones.length > 0;
+    const abiertos = hallazgos
+      .filter((h) => (h.veredicto === 'aceptado' && !(corregidas && h.resultado === 'corregido')) || h.veredicto === 'no-concluyente')
+      .map((h) => h.id);
+    return aviso(`la revisión de la rama ${rama} quedó abierta${abiertos.length ? `: ${abiertos.join(', ')}` : ''}.`);
+  }
+  let arbol = null;
+  try {
+    arbol = git(dir, ['rev-parse', `${rama}^{tree}`]).trim();
+  } catch {
+    return null; // la rama no se puede leer: no hay contra que comparar
+  }
+  if (recibo.arbol !== arbol) {
+    return aviso(
+      `la rama ${rama} cambió después de la revisión: el recibo es del árbol ${String(recibo.arbol).slice(0, 12)} y la rama está en ` +
+        `${arbol.slice(0, 12)}. Lo nuevo no pasó por la revisión.`
+    );
+  }
+  return null;
 }
 
 // Una rama que toca pantalla lleva su test de pantalla en el mismo PR (METODO.md §10). Avisa cuando

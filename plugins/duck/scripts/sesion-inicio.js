@@ -147,6 +147,14 @@ function reglaPruebas(cfg) {
     ...porRepo.map(({ repo, agentes }) => `- ${repo}: ${agentes.join(', ')}`),
     '- Ninguno corrige codigo de la aplicacion: lo que encuentran lo reproduce la sesion principal y lo ' +
       'arregla duck:escritor, con un test por fallo aceptado.',
+    ...(porRepo.some(({ agentes }) => agentes.includes(AGENTES_PRUEBA.adversarial))
+      ? [
+          '- duck:adversario (METODO.md §9): primero revision-foto.js congela el cambio y los dos adversarios leen esa foto; ' +
+            'los hallazgos Alta/Media van a un duck:refutador; vos juzgas (aceptado, rechazado, refutado, previo, no-concluyente); ' +
+            'una correccion con duck:escritor, foto --desde y duck:validador, y una segunda solo para lo que SIGUE; ' +
+            'cierra revision-recibo.js. Los scripts estan en ' + __dirname + '.',
+        ]
+      : []),
     ...(cuandoDe(cfg) === 'riesgo'
       ? [
           '- No en todo cambio (pruebas.cuando = riesgo): corren solo si el cambio toca validaciones, parseo, ' +
