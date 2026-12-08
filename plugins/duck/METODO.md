@@ -534,3 +534,33 @@ alterar ningún flujo. Sin `tests` o sin `pantalla` configurados, ese aviso no e
 **No es la prueba humana.** El test de pantalla es desarrollo. La historia en pruebas (`Testing` en
 GitHub, `historiaPruebas` en Jira) sigue siendo una persona usando lo desplegado, y que pase el E2E no
 la reemplaza ni la adelanta: la firma la pone una persona, nunca el agente (sección 4).
+
+## 11. Code Mode
+
+Code Mode (experimental en Claude Code) cambia las herramientas sueltas por una sola, `REPL`, donde el
+agente escribe JavaScript que llama a las demás. Duck funciona igual con y sin Code Mode, así que es
+una elección por sesión, no una configuración del proyecto.
+
+**Cómo se elige.** Con la variable de entorno al abrir la sesión, nunca en `settings.json`, para que
+cada sesión decida:
+
+```bash
+claude                                          # sin Code Mode
+CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 claude     # con Code Mode (pide confirmación al abrir)
+```
+
+Un alias del shell, por ejemplo `alias claude-cm='CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 claude'`, evita
+escribirla. Con `claude -p` la variable va en el bloque `env` de `--settings`:
+`claude -p "..." --settings '{"env":{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"1"}}'`.
+
+**Qué se comprobó** (Claude Code 2.1.339, en un proyecto con `.claude/duck.json`):
+
+- Un comando de shell que corre dentro del REPL pasa por los hooks `PreToolUse` y `PostToolUse` de
+  `Bash`, igual que sin Code Mode. `cd 'app' && git switch -c feat/x` sin tarea tomada se bloquea con el
+  mismo mensaje de `guard-sin-clave.js`.
+- Los sub-agentes reciben `REPL` solos y, desde ahí, solo alcanzan las herramientas de su `tools:`.
+  `duck:adversario` sigue sin poder correr comandos ("Bash tool is not available in this REPL
+  context"), así que los agentes de duck no cambian.
+
+**Qué se pierde.** Una sesión con Code Mode no tiene Chrome, Remote Control ni uso de la computadora:
+solo terminal. Una historia que pide probar en el navegador va en una sesión sin Code Mode.
