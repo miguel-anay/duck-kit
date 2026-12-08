@@ -146,3 +146,30 @@ test('revision-foto sweeps snapshots and refs older than 30 days', () => {
   assert.notEqual(git(raiz, 'for-each-ref', `refs/duck/revision/${nueva.candidato}`), '');
 });
 
+
+test('revision-foto leaves untracked secret files out of the snapshot and says so', () => {
+  const raiz = proyectoConCambios();
+  fs.writeFileSync(path.join(raiz, '.env'), 'TOKEN=secreto\n');
+  fs.mkdirSync(path.join(raiz, 'conf'));
+  fs.writeFileSync(path.join(raiz, 'conf', 'server.pem'), 'llave\n');
+  const r = foto(raiz);
+  assert.equal(r.status, 0, r.stderr);
+  const f = fotoJson(r);
+  assert.ok(!f.archivos.some((a) => a.ruta === '.env' || a.ruta === 'conf/server.pem'), JSON.stringify(f.archivos));
+  assert.equal(git(raiz, 'ls-tree', '-r', '--name-only', f.candidato).split('\n').includes('.env'), false);
+  assert.match(r.stdout, /\.env/);
+  assert.match(r.stdout, /conf\/server\.pem/);
+});
+
+test('revision-foto lists a submodule pointer change without trying to copy it', () => {
+  const raiz = proyectoConCambios();
+  const lib = path.join(raiz, 'vendor', 'lib');
+  fs.mkdirSync(lib, { recursive: true });
+  repo(lib, 'main');
+  git(raiz, 'add', 'vendor/lib'); // an embedded repo is staged as a gitlink
+  const r = foto(raiz);
+  assert.equal(r.status, 0, r.stderr);
+  const f = fotoJson(r);
+  assert.ok(f.archivos.some((a) => a.ruta === 'vendor/lib'), JSON.stringify(f.archivos));
+  assert.equal(fs.existsSync(path.join(f.dir, 'cambio', 'vendor', 'lib')), false);
+});

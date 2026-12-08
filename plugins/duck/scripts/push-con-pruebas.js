@@ -9,7 +9,7 @@
 // persona, y el push sigue. Una rama que solo toca documentacion no pide nada.
 //
 // Si duck:adversario corrio, mira tambien el recibo de la revision (revision-recibo.js): avisa si no
-// lo hay, si quedo abierta, o si la rama cambio despues de revisarla. Tampoco bloquea: el recibo
+// lo hay, si quedo abierta, o si algun archivo que la rama cambia no es el que se reviso. Tampoco bloquea: el recibo
 // informa, y la entrega la decide la persona.
 
 const { execFileSync } = require('child_process');
@@ -77,26 +77,31 @@ function reciboDeRevision(dir, rama, carpeta, cfg) {
     );
   }
   if (recibo.estado !== 'aprobado') {
-    const hallazgos = Array.isArray(recibo.hallazgos) ? recibo.hallazgos : [];
-    const corregidas = Array.isArray(recibo.correcciones) && recibo.correcciones.length > 0;
-    const abiertos = hallazgos
-      .filter((h) => (h.veredicto === 'aceptado' && !(corregidas && h.resultado === 'corregido')) || h.veredicto === 'no-concluyente')
-      .map((h) => h.id);
+    const abiertos = Array.isArray(recibo.abiertos) ? recibo.abiertos : [];
     return aviso(`la revisión de la rama ${rama} quedó abierta${abiertos.length ? `: ${abiertos.join(', ')}` : ''}.`);
   }
-  let arbol = null;
-  try {
-    arbol = git(dir, ['rev-parse', `${rama}^{tree}`]).trim();
-  } catch {
-    return null; // la rama no se puede leer: no hay contra que comparar
-  }
-  if (recibo.arbol !== arbol) {
-    return aviso(
-      `la rama ${rama} cambió después de la revisión: el recibo es del árbol ${String(recibo.arbol).slice(0, 12)} y la rama está en ` +
-        `${arbol.slice(0, 12)}. Lo nuevo no pasó por la revisión.`
-    );
+  const distintos = cambiadosDesdeLaRevision(dir, rama, recibo.revisado, cfg);
+  if (distintos.length) {
+    const lista = distintos.slice(0, 10).join(', ') + (distintos.length > 10 ? ` y ${distintos.length - 10} más` : '');
+    return aviso(`la rama ${rama} cambió después de la revisión: ${lista} no es lo que se revisó. Lo nuevo no pasó por la revisión.`);
   }
   return null;
+}
+
+// Archivos que la rama cambia contra la base y que no estan igual en la foto revisada. Lo que la foto
+// tenia y la rama no lleva (un borrador sin commitear) no cuenta: no sale con el push. Sin la foto
+// (barrida, o un recibo viejo) no hay contra que comparar, y no se dice nada.
+function cambiadosDesdeLaRevision(dir, rama, revisado, cfg) {
+  const base = baseDe(dir, rama, cfg.git.ramaBase);
+  if (!base || !/^[0-9a-f]{40}$/.test(String(revisado || ''))) return [];
+  try {
+    git(dir, ['cat-file', '-e', `${revisado}^{commit}`]);
+  } catch {
+    return [];
+  }
+  const lista = (args) => new Set(git(dir, ['diff', '--name-only', '--no-renames', ...args]).split('\n').filter(Boolean));
+  const deLaRama = lista([`${base}...${rama}`]);
+  return [...lista([revisado, rama])].filter((ruta) => deLaRama.has(ruta)).sort();
 }
 
 // Una rama que toca pantalla lleva su test de pantalla en el mismo PR (METODO.md §10). Avisa cuando

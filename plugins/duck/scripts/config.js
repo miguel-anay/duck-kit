@@ -600,10 +600,17 @@ function barrerPruebasViejas(cfg) {
 // resultado que registra revision-recibo.js. Por rama y repo, como las pruebas: el push puede salir
 // en otra sesion.
 
+// Las fotos viven dos niveles debajo de la raiz: <rama>/<repo>/<foto>.
+const NIVEL_FOTO = 2;
+
+function raizRevision(cfg) {
+  return path.join(path.dirname(cfg.dirEstado), 'revision');
+}
+
 function dirRevision(cfg, rama, carpeta) {
   // '.' se escribe %2E: path.join lo borraria, y el proyecto de un solo repo quedaria un nivel mas arriba.
   const repo = carpeta === '.' ? '%2E' : encodeURIComponent(carpeta);
-  return path.join(path.dirname(cfg.dirEstado), 'revision', encodeURIComponent(rama), repo);
+  return path.join(raizRevision(cfg), encodeURIComponent(rama), repo);
 }
 
 // La foto cuyo commit empieza con `sha` (7 caracteres o mas), o null.
@@ -815,6 +822,8 @@ module.exports = {
   leerPruebas,
   anotarPrueba,
   dirRevision,
+  raizRevision,
+  NIVEL_FOTO,
   leerFoto,
   leerRecibo,
   carpetaDe,

@@ -11,6 +11,7 @@
 //                     "motivo": "...",
 //                     "trasPrimera": "corregido|sigue",   si hubo segunda correccion
 //                     "resultado": "corregido|sigue" }] } solo los aceptados, cuando hubo correccion
+//                                                          (con dos, trasPrimera corregido alcanza)
 //
 // Queda aprobado cuando todo hallazgo aceptado tiene su correccion validada y ninguno es
 // no-concluyente (eso lo decide la persona). Un hallazgo previo no bloquea: es seguimiento.
@@ -33,6 +34,8 @@ function main(args) {
   } catch (e) {
     return fallar(2, `El resultado no es JSON legible: ${e.message}`);
   }
+
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return fallar(2, 'El resultado va como un objeto JSON: { candidato, hallazgos, ... }.');
 
   const carpetas = cfg.git.carpetas;
   const carpeta = datos.carpeta ?? (carpetas.length === 1 ? carpetas[0] : null);
@@ -70,8 +73,10 @@ function main(args) {
     return fallar(2, 'Hubo segunda corrección, pero ningún hallazgo aceptado figura con "trasPrimera": "sigue": la segunda es solo para lo que siguió fallando.');
   }
 
+  // Con dos correcciones, lo que la primera ya dejo corregido cuenta aunque no se repita en resultado.
+  const final = (h) => h.resultado ?? (fotos.length === 2 && h.trasPrimera === 'corregido' ? 'corregido' : undefined);
   const aceptados = hallazgos.filter((h) => h.veredicto === 'aceptado');
-  const abiertos = aceptados.filter((h) => !fotos.length || h.resultado !== 'corregido');
+  const abiertos = aceptados.filter((h) => !fotos.length || final(h) !== 'corregido');
   const dudosos = hallazgos.filter((h) => h.veredicto === 'no-concluyente');
   const previos = hallazgos.filter((h) => h.veredicto === 'previo');
   const estado = abiertos.length || dudosos.length ? 'abierto' : 'aprobado';
@@ -81,8 +86,10 @@ function main(args) {
     rama,
     candidato: foto.candidato,
     correcciones: fotos.map((f) => f.candidato),
+    revisado: (fotos[fotos.length - 1] || foto).candidato,
     arbol: (fotos[fotos.length - 1] || foto).arbol,
     estado,
+    abiertos: [...abiertos, ...dudosos].map((h) => h.id),
     hallazgos,
     fecha: new Date().toISOString(),
   };

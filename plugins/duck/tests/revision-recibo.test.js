@@ -137,3 +137,33 @@ test('revision-recibo rejects an unknown snapshot, a broken correction chain and
     assert.equal(fs.existsSync(reciboPath(raiz)), false, JSON.stringify(datos));
   }
 });
+
+test('revision-recibo counts a finding the first correction fixed as fixed after a second correction', () => {
+  const raiz = proyectoConCambio();
+  const foto = fotoDe(raiz);
+  fs.writeFileSync(path.join(raiz, 'a.js'), 'uno\n');
+  const primera = fotoDe(raiz, '--desde', foto.candidato);
+  fs.writeFileSync(path.join(raiz, 'a.js'), 'dos\n');
+  const segunda = fotoDe(raiz, '--desde', primera.candidato);
+  const r = recibo(raiz, {
+    candidato: foto.candidato,
+    correcciones: [primera.candidato, segunda.candidato],
+    hallazgos: [H('H1', 'aceptado', { trasPrimera: 'corregido' }), H('H2', 'aceptado', { trasPrimera: 'sigue', resultado: 'corregido' })],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const guardado = JSON.parse(fs.readFileSync(reciboPath(raiz), 'utf8'));
+  assert.equal(guardado.estado, 'aprobado');
+  assert.deepEqual(guardado.abiertos, []);
+  assert.equal(guardado.revisado, segunda.candidato);
+});
+
+test('revision-recibo rejects a result that is not a JSON object', () => {
+  const raiz = proyectoConCambio();
+  for (const crudo of ['null', '42', '[]']) {
+    const archivo = path.join(raiz, '.claude', 'resultado.json');
+    fs.writeFileSync(archivo, crudo);
+    const r = correr('revision-recibo.js', raiz, null, { args: [archivo] });
+    assert.equal(r.status, 2, crudo);
+    assert.doesNotMatch(r.stderr, /TypeError/, crudo);
+  }
+});

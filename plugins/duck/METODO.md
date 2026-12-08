@@ -457,7 +457,8 @@ dos distintos:
 
 1. **Foto.** `node "${CLAUDE_PLUGIN_ROOT}/scripts/revision-foto.js" [repo]` congela el cambio: lo
    commiteado, lo que está en stage, lo que no, y los archivos nuevos, sin tocar el índice ni el árbol
-   de trabajo. Deja en `.claude/estado/revision/<rama>/<repo>/<sha>/` cada archivo cambiado (`cambio/`)
+   de trabajo. Un archivo sin seguimiento con nombre de secreto (`.env`, `*.pem`, `*.key`, `id_rsa`…)
+   queda afuera y la salida lo nombra; un submódulo se lista, pero no se copia. Deja en `.claude/estado/revision/<rama>/<repo>/<sha>/` cada archivo cambiado (`cambio/`)
    y cómo estaba en la base (`base/`). Los revisores leen de ahí: lo que se siga editando no cambia lo
    que revisan, y el recibo dice exactamente qué se revisó.
 2. **Dos adversarios.** El hilo principal lanza `duck:adversario` **dos veces en paralelo**, cada uno
@@ -515,8 +516,9 @@ solo toca documentación o imágenes. Es un aviso y no un bloqueo por lo que el 
 
 - Con `revision: "auto"`, la revisión de gentle-ai reemplaza a `duck:adversario`, y ese salto es válido.
 - Sabe que el agente corrió. Si fue `duck:adversario`, mira además el recibo de la revisión: avisa si
-  no hay, si quedó `abierto` (con los hallazgos que faltan), o si la rama cambió después de revisarla
-  (el árbol que se empuja no es el del recibo). Lo nuevo no pasó por la revisión.
+  no hay, si quedó `abierto` (con los hallazgos que faltan), o si la rama cambió después de revisarla:
+  nombra cada archivo que la rama cambia y que no está igual en la foto revisada. Lo que la foto tenía y
+  la rama no lleva (un borrador sin commitear) no cuenta, porque no sale con el push.
 - De `duck:propiedades` y `duck:fuzz` sabe que corrieron, no que se arregló lo que encontraron.
 - Una anotación vale 30 días para esa rama. Si después de correr el agente la rama sumó trabajo nuevo,
   el hook no lo distingue de los commits que arreglan lo que el agente encontró, y no vuelve a avisar.
