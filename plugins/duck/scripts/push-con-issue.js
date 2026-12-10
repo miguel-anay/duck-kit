@@ -21,7 +21,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { hook, tramosConCwd, historiaEnOtroRepo, historiasDeSesion, pushDe, claveDeRama, repoDe, escapar, TICKET_JS } = require('./config');
+const { hook, tramosConCwd, historiasEnOtroRepo, historiasDeSesion, pushDe, claveDeRama, repoDe, escapar, TICKET_JS } = require('./config');
 
 hook((evento, cfg) => {
   const comando = evento?.tool_input?.command ?? '';
@@ -83,14 +83,15 @@ function revisarPush(rama, { dir, remoto }, cfg, sesion) {
   };
 }
 
-// Si el numero de la rama es el de la HU de la sesion, que vive en OTRO repo del proyecto y sirve
-// como issue. Solo rescata un numero que en el repo de la rama no existe: un issue propio que
+// Si el numero de la rama es el de una HU de la sesion, que vive en OTRO repo del proyecto y sirve
+// como issue. Si varias HU de la sesion comparten el numero (una vieja cerrada y la actual), alcanza
+// con que una sirva. Solo rescata un numero que en el repo de la rama no existe: un issue propio que
 // existe (cerrado, o un Task sin HU) manda.
 function deLaHistoria(clave, dir, cfg, sesion) {
-  const historia = historiaEnOtroRepo(cfg, sesion, clave.split('#')[1], repoDe(dir));
-  if (!historia) return false;
-  const { problema, aviso } = revisarIssue(historia, cfg);
-  return !problema && !aviso;
+  return historiasEnOtroRepo(cfg, sesion, clave.split('#')[1], repoDe(dir)).some((historia) => {
+    const { problema, aviso } = revisarIssue(historia, cfg);
+    return !problema && !aviso;
+  });
 }
 
 // { problema } si el issue no sirve, { aviso } si no se pudo consultar, {} si sirve.
