@@ -18,12 +18,16 @@ const FETCH_FALSO = `
 const fs = require('fs');
 globalThis.fetch = async (url, opts = {}) => {
   fs.appendFileSync(process.env.MERGES_LOG, (opts.method === 'PUT' ? 'PUT ' : 'GET ') + url + '\\n');
+  if (opts.method === 'PUT' && process.env.PUT_CRUDO) {
+    const { status, texto } = JSON.parse(process.env.PUT_CRUDO);
+    return { status, ok: status < 300, text: async () => texto, json: async () => JSON.parse(texto) };
+  }
   let body;
   if (opts.method === 'PUT') body = { merged: true, sha: 'b'.repeat(40) };
   else if (url.endsWith('/check-runs')) body = JSON.parse(process.env.CHECK_RUNS);
   else if (url.endsWith('/status')) body = JSON.parse(process.env.STATUS);
   else body = { base: { ref: 'main' }, state: 'open', head: { sha: '${SHA}', ref: 'fix/9-x' } };
-  return { json: async () => body };
+  return { status: 200, ok: true, text: async () => JSON.stringify(body), json: async () => body };
 };
 `;
 
@@ -40,6 +44,7 @@ function mergear({
   duck = { git: { ramaBase: 'main', orgGithub: 'org', repos: { api: 'api' } } },
   carpeta = 'api',
   preparar = () => {},
+  putCrudo = null,
 } = {}) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'duck-mergear-'));
   temporales.push(raiz);
@@ -59,6 +64,7 @@ function mergear({
       CHECK_RUNS: JSON.stringify(Array.isArray(checkRuns) ? { total_count: checkRuns.length, check_runs: checkRuns } : checkRuns),
       STATUS: JSON.stringify(status),
       MERGES_LOG: log,
+      ...(putCrudo ? { PUT_CRUDO: JSON.stringify(putCrudo) } : {}),
       GIT_TERMINAL_PROMPT: '0',
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_CONFIG_GLOBAL: '/dev/null',
@@ -148,4 +154,22 @@ test('all check runs in success and a green status merge', () => {
   assert.equal(r.codigo, 0, r.error);
   assert.equal(r.error, '');
   assert.equal(r.merges.length, 1);
+});
+
+test('a merge response that is not JSON fails naming the HTTP status and the start of the body', () => {
+  const vacio = mergear({ putCrudo: { status: 502, texto: '' } });
+  assert.equal(vacio.codigo, 1);
+  assert.match(vacio.error, /mergear-pr: GitHub no mergeó #7: respondió HTTP 502 sin JSON \(cuerpo vacío\)/);
+  assert.doesNotMatch(vacio.error, /Unexpected end of JSON input/);
+  assert.equal(vacio.salida, '');
+
+  const html = mergear({ putCrudo: { status: 504, texto: '<html>Gateway Timeout' + ' x'.repeat(300) } });
+  assert.equal(html.codigo, 1);
+  assert.match(html.error, /HTTP 504 sin JSON: <html>Gateway Timeout/);
+  assert.ok(html.error.length < 400, html.error);
+
+  // A JSON refusal keeps its message, now with the HTTP status.
+  const rechazo = mergear({ putCrudo: { status: 405, texto: JSON.stringify({ message: 'Pull Request is not mergeable' }) } });
+  assert.equal(rechazo.codigo, 1);
+  assert.match(rechazo.error, /GitHub no mergeó #7 \(HTTP 405\): Pull Request is not mergeable/);
 });

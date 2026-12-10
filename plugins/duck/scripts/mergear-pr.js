@@ -68,20 +68,32 @@ const cabeceras = {
   'User-Agent': 'duck-mergear-pr',
 };
 
+// El cuerpo JSON de una respuesta de la API. Si no es JSON (vacio, una pagina de error de un proxy),
+// falla nombrando el estado HTTP y el comienzo del cuerpo: "Unexpected end of JSON input" no dice nada.
+async function cuerpo(r, que) {
+  const texto = await r.text();
+  try {
+    return JSON.parse(texto);
+  } catch {
+    const inicio = texto.trim().slice(0, 200);
+    return fallar(`${que}: respondió HTTP ${r.status} sin JSON${inicio ? `: ${inicio}` : ' (cuerpo vacío)'}`);
+  }
+}
+
 async function main() {
-  const pr = await (await fetch(`${api}/pulls/${numArg}`, { headers: cabeceras })).json();
+  const pr = await cuerpo(await fetch(`${api}/pulls/${numArg}`, { headers: cabeceras }), `no se pudo leer el PR #${numArg}`);
   if (!pr || !pr.base) fallar(`no se pudo leer el PR #${numArg}: ${pr && pr.message}`);
   if (pr.base.ref !== base) fallar(`la base del PR es «${pr.base.ref}», no ${base}`);
   if (pr.state !== 'open') fallar(`el PR #${numArg} está ${pr.state}`);
   if (pr.head.sha !== shaArg) fallar(`el head es ${pr.head.sha}, no el verificado ${shaArg}`);
 
-  const checks = await (await fetch(`${api}/commits/${shaArg}/check-runs`, { headers: cabeceras })).json();
+  const checks = await cuerpo(await fetch(`${api}/commits/${shaArg}/check-runs`, { headers: cabeceras }), 'no se pudieron leer los checks');
   if (!Array.isArray(checks.check_runs)) fallar(`no se pudieron leer los checks: ${checks.message}`);
   const malos = checks.check_runs.filter((c) => c.status !== 'completed' || !['success', 'skipped'].includes(c.conclusion));
   if (malos.length) fallar(`checks sin éxito: ${malos.map((c) => `${c.name}:${c.status}/${c.conclusion}`).join(', ')}`);
 
   // El CI que reporta por la API vieja de statuses no aparece entre los check runs.
-  const status = await (await fetch(`${api}/commits/${shaArg}/status`, { headers: cabeceras })).json();
+  const status = await cuerpo(await fetch(`${api}/commits/${shaArg}/status`, { headers: cabeceras }), 'no se pudo leer el status del commit');
   if (typeof status.total_count !== 'number') fallar(`no se pudo leer el status del commit: ${status.message}`);
   if (status.total_count && status.state !== 'success') {
     fallar(`status del commit: ${status.state} (${status.statuses.map((s) => `${s.context}:${s.state}`).join(', ')})`);
@@ -95,8 +107,8 @@ async function main() {
     headers: { ...cabeceras, 'Content-Type': 'application/json' },
     body: JSON.stringify({ merge_method: 'merge', sha: shaArg }),
   });
-  const res = await r.json();
-  if (!res.merged) fallar(`GitHub no mergeó #${numArg}: ${res.message}`);
+  const res = await cuerpo(r, `GitHub no mergeó #${numArg}`);
+  if (!res?.merged) fallar(`GitHub no mergeó #${numArg} (HTTP ${r.status}): ${res?.message}`);
   // La rama va en la salida: cierre-finalizado.js saca de ahi el issue, aunque el checkout ya este en la base.
   console.log(`${repo} #${numArg} mergeado: ${res.sha} (${pr.head.ref})`);
 }
