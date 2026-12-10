@@ -130,6 +130,22 @@ test('cierre-finalizado (github) does not send the docs issue to Done when the b
   assert.equal(fs.existsSync(path.join(raiz, '.claude', 'estado', 'sesiones', 's1.json')), false);
 });
 
+test('cierre-finalizado (github) names the story added last when two session stories in other repos share the number', () => {
+  const raiz = proyecto({ ...GITHUB, git: { ...GITHUB.git, prefijos: ['feat', 'fix', 'docs'], repos: { app: 'app', scraping: 'scraping', docs: 'FactuFacil.docs' } } });
+  for (const [carpeta, nombre] of [['app', 'app'], ['scraping', 'scraping'], ['docs', 'FactuFacil.docs']]) {
+    fs.mkdirSync(path.join(raiz, carpeta));
+    repo(path.join(raiz, carpeta), 'main');
+    git(path.join(raiz, carpeta), 'remote', 'add', 'origin', `https://github.com/org/${nombre}.git`);
+  }
+  const sesiones = path.join(raiz, '.claude', 'estado', 'sesiones');
+  fs.mkdirSync(sesiones, { recursive: true });
+  const historias = ['org/scraping#46', 'org/app#46'].map((clave) => ({ historia: { clave, titulo: '' }, subtareas: [] }));
+  fs.writeFileSync(path.join(sesiones, 's1-historia.json'), JSON.stringify({ historias }));
+  const texto = contexto(correr('cierre-finalizado.js', raiz, bitacoraMergeada));
+  assert.match(texto, /Lleva la clave de la historia org\/app#46/);
+  assert.doesNotMatch(texto, /org\/scraping#46/);
+});
+
 test('cierre-finalizado (github) keeps the issue of the PR repo when the session has no such story', () => {
   for (const clave of [null, 'org/app#47', 'evil/x#46']) {
     const texto = contexto(correr('cierre-finalizado.js', conHistoria(clave), bitacoraMergeada));

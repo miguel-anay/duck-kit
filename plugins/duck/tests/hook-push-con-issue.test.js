@@ -147,6 +147,35 @@ test('push-con-issue (github) accepts a docs branch keyed by the story of the se
   assert.match(motivo(cerrado), /org\/docs#96 está cerrado/);
 });
 
+test('push-con-issue (github) accepts a docs branch when another session story in another repo shares its number', () => {
+  const duck = { ...GITHUB, git: { ...GITHUB.git, prefijos: ['feat', 'fix', 'docs'], repos: { app: 'app', scraping: 'scraping', docs: 'docs' } } };
+  const sesiones = (raiz) => path.join(raiz, '.claude', 'estado', 'sesiones');
+
+  // A project with the app, scraping and docs repos, and the session stories in `claves` order.
+  const con = (claves, tickets) => {
+    const raiz = proyecto(duck);
+    repoDocs(raiz);
+    for (const nombre of ['app', 'scraping']) {
+      fs.mkdirSync(path.join(raiz, nombre));
+      repo(path.join(raiz, nombre), 'main');
+      git(path.join(raiz, nombre), 'remote', 'add', 'origin', `https://github.com/org/${nombre}.git`);
+    }
+    fs.mkdirSync(sesiones(raiz), { recursive: true });
+    const historias = claves.map((clave) => ({ historia: { clave, titulo: '' }, subtareas: [] }));
+    fs.writeFileSync(path.join(sesiones(raiz), 's1-historia.json'), JSON.stringify({ historias }));
+    return correr('push-con-issue.js', raiz, bash('git -C docs push -u origin docs/14-bitacora', raiz), ticketsDe(raiz, tickets));
+  };
+  const viejaCerrada = { 'org/scraping#14': { tipo: 'Feature', padre: null, abierto: false }, 'org/app#14': { tipo: 'Feature', padre: null } };
+
+  // The old closed story was taken first: the open one still carries the branch, in either order.
+  assert.ok(!negado(con(['org/scraping#14', 'org/app#14'], viejaCerrada)));
+  assert.ok(!negado(con(['org/app#14', 'org/scraping#14'], viejaCerrada)));
+  // When no story with that number serves, the push is still denied.
+  const ambas = con(['org/scraping#14', 'org/app#14'], { ...viejaCerrada, 'org/app#14': { tipo: 'Feature', padre: null, abierto: false } });
+  assert.ok(negado(ambas));
+  assert.match(motivo(ambas), /org\/docs#14 no existe/);
+});
+
 test('push-con-issue only warns for a branch already on the remote before the guard existed', () => {
   const raiz = conOrigen(GITHUB, 'feat/release-signing');
   git(raiz, 'push', '-q', 'origin', 'feat/release-signing');

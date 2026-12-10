@@ -667,14 +667,21 @@ function historiasDeSesion(cfg, sesion) {
   return bloques.map((b) => String(b?.historia?.clave ?? '').toLowerCase()).filter(Boolean);
 }
 
-// La HU de la sesion cuyo numero es `numero` y que vive en OTRO repo del proyecto que `repoPropio`,
-// como owner/repo#N, o null. Es el caso del PR de bitacora del plan: la rama del repo de docs lleva
-// el numero de una HU que es un issue de otro repo. Una HU de un repo ajeno al proyecto no cuenta.
-function historiaEnOtroRepo(cfg, sesion, numero, repoPropio) {
+// Las HU de la sesion cuyo numero es `numero` y que viven en OTRO repo del proyecto que `repoPropio`,
+// como owner/repo#N, la anotada mas tarde primero. Es el caso del PR de bitacora del plan: la rama del
+// repo de docs lleva el numero de una HU que es un issue de otro repo. Dos repos pueden tener cada uno
+// su #N (una HU vieja y la actual), asi que pueden ser varias. Una HU de un repo ajeno al proyecto no
+// cuenta.
+function historiasEnOtroRepo(cfg, sesion, numero, repoPropio) {
   const historias = historiasDeSesion(cfg, sesion);
-  if (!historias.length) return null;
+  if (!historias.length) return [];
   const delProyecto = cfg.git.carpetas.map((carpeta) => repoDe(path.join(cfg.raiz, carpeta))).filter((r) => r && r !== repoPropio);
-  return historias.find((h) => delProyecto.some((repo) => h === `${repo}#${numero}`)) ?? null;
+  return historias.filter((h) => delProyecto.some((repo) => h === `${repo}#${numero}`)).reverse();
+}
+
+// La HU anotada mas tarde de las que da historiasEnOtroRepo, o null.
+function historiaEnOtroRepo(cfg, sesion, numero, repoPropio) {
+  return historiasEnOtroRepo(cfg, sesion, numero, repoPropio)[0] ?? null;
 }
 
 // --- Pedido de modo al salir de un spike: <dirEstado>/<session_id>.pedido = { modo, fecha } ---
@@ -809,6 +816,7 @@ module.exports = {
   partirEnTramos,
   tramosConCwd,
   historiaEnOtroRepo,
+  historiasEnOtroRepo,
   historiasDeSesion,
   deducirEstado,
   claveDeRama,
