@@ -70,13 +70,15 @@ const cabeceras = {
 
 // El cuerpo JSON de una respuesta de la API. Si no es JSON (vacio, una pagina de error de un proxy),
 // falla nombrando el estado HTTP y el comienzo del cuerpo: "Unexpected end of JSON input" no dice nada.
-async function cuerpo(r, que) {
+// `despues` se agrega al mensaje en un 5xx: un gateway que corta puede esconder una accion que si se hizo.
+async function cuerpo(r, que, despues = '') {
   const texto = await r.text();
   try {
     return JSON.parse(texto);
   } catch {
     const inicio = texto.trim().slice(0, 200);
-    return fallar(`${que}: respondió HTTP ${r.status} sin JSON${inicio ? `: ${inicio}` : ' (cuerpo vacío)'}`);
+    const pista = r.status >= 500 && despues ? `. ${despues}` : '';
+    return fallar(`${que}: respondió HTTP ${r.status} sin JSON${inicio ? `: ${inicio}` : ' (cuerpo vacío)'}${pista}`);
   }
 }
 
@@ -107,7 +109,11 @@ async function main() {
     headers: { ...cabeceras, 'Content-Type': 'application/json' },
     body: JSON.stringify({ merge_method: 'merge', sha: shaArg }),
   });
-  const res = await cuerpo(r, `GitHub no mergeó #${numArg}`);
+  const res = await cuerpo(
+    r,
+    `GitHub no mergeó #${numArg}`,
+    `El merge pudo haber entrado igual: revisá el estado del PR #${numArg} antes de reintentar`
+  );
   if (!res?.merged) fallar(`GitHub no mergeó #${numArg} (HTTP ${r.status}): ${res?.message}`);
   // La rama va en la salida: cierre-finalizado.js saca de ahi el issue, aunque el checkout ya este en la base.
   console.log(`${repo} #${numArg} mergeado: ${res.sha} (${pr.head.ref})`);

@@ -18,6 +18,9 @@ const FETCH_FALSO = `
 const fs = require('fs');
 globalThis.fetch = async (url, opts = {}) => {
   fs.appendFileSync(process.env.MERGES_LOG, (opts.method === 'PUT' ? 'PUT ' : 'GET ') + url + '\\n');
+  if (process.env.GET_CRUDO && opts.method !== 'PUT' && url.endsWith(process.env.GET_CRUDO_FIN)) {
+    return { status: 502, ok: false, text: async () => process.env.GET_CRUDO, json: async () => JSON.parse(process.env.GET_CRUDO) };
+  }
   if (opts.method === 'PUT' && process.env.PUT_CRUDO) {
     const { status, texto } = JSON.parse(process.env.PUT_CRUDO);
     return { status, ok: status < 300, text: async () => texto, json: async () => JSON.parse(texto) };
@@ -45,6 +48,7 @@ function mergear({
   carpeta = 'api',
   preparar = () => {},
   putCrudo = null,
+  getCrudo = null,
 } = {}) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'duck-mergear-'));
   temporales.push(raiz);
@@ -65,6 +69,7 @@ function mergear({
       STATUS: JSON.stringify(status),
       MERGES_LOG: log,
       ...(putCrudo ? { PUT_CRUDO: JSON.stringify(putCrudo) } : {}),
+      ...(getCrudo ? { GET_CRUDO: getCrudo.texto, GET_CRUDO_FIN: getCrudo.fin } : {}),
       GIT_TERMINAL_PROMPT: '0',
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_CONFIG_GLOBAL: '/dev/null',
@@ -160,6 +165,8 @@ test('a merge response that is not JSON fails naming the HTTP status and the sta
   const vacio = mergear({ putCrudo: { status: 502, texto: '' } });
   assert.equal(vacio.codigo, 1);
   assert.match(vacio.error, /mergear-pr: GitHub no mergeó #7: respondió HTTP 502 sin JSON \(cuerpo vacío\)/);
+  // A 5xx may hide a merge that went through: the message says to check the PR before retrying.
+  assert.match(vacio.error, /revisá el estado del PR #7 antes de reintentar/);
   assert.doesNotMatch(vacio.error, /Unexpected end of JSON input/);
   assert.equal(vacio.salida, '');
 
@@ -172,4 +179,14 @@ test('a merge response that is not JSON fails naming the HTTP status and the sta
   const rechazo = mergear({ putCrudo: { status: 405, texto: JSON.stringify({ message: 'Pull Request is not mergeable' }) } });
   assert.equal(rechazo.codigo, 1);
   assert.match(rechazo.error, /GitHub no mergeó #7 \(HTTP 405\): Pull Request is not mergeable/);
+});
+
+test('a GitHub read that is not JSON fails naming the HTTP status, and nothing is merged', () => {
+  for (const [fin, que] of [['/pulls/7', 'no se pudo leer el PR #7'], ['/check-runs', 'no se pudieron leer los checks'], ['/status', 'no se pudo leer el status del commit']]) {
+    const r = mergear({ getCrudo: { fin, texto: '<html>Bad Gateway</html>' } });
+    assert.equal(r.codigo, 1, fin);
+    assert.match(r.error, new RegExp(`${que}: respondió HTTP 502 sin JSON: <html>Bad Gateway`), fin);
+    assert.doesNotMatch(r.error, /revisá el estado/, fin);
+    assert.equal(r.merges.length, 0, fin);
+  }
 });
