@@ -109,12 +109,11 @@ async function main() {
     headers: { ...cabeceras, 'Content-Type': 'application/json' },
     body: JSON.stringify({ merge_method: 'merge', sha: shaArg }),
   });
-  const res = await cuerpo(
-    r,
-    `GitHub no mergeó #${numArg}`,
-    `El merge pudo haber entrado igual: revisá el estado del PR #${numArg} antes de reintentar`
-  );
-  if (!res?.merged) fallar(`GitHub no mergeó #${numArg} (HTTP ${r.status}): ${res?.message}`);
+  const revisar = `El merge pudo haber entrado igual: revisá el estado del PR #${numArg} antes de reintentar`;
+  const res = await cuerpo(r, `GitHub no mergeó #${numArg}`, revisar);
+  if (!res?.merged) {
+    fallar(`GitHub no mergeó #${numArg} (HTTP ${r.status}): ${res?.message}${r.status >= 500 ? `. ${revisar}` : ''}`);
+  }
   // La rama va en la salida: cierre-finalizado.js saca de ahi el issue, aunque el checkout ya este en la base.
   console.log(`${repo} #${numArg} mergeado: ${res.sha} (${pr.head.ref})`);
 }

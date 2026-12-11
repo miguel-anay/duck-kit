@@ -179,6 +179,12 @@ test('a merge response that is not JSON fails naming the HTTP status and the sta
   const rechazo = mergear({ putCrudo: { status: 405, texto: JSON.stringify({ message: 'Pull Request is not mergeable' }) } });
   assert.equal(rechazo.codigo, 1);
   assert.match(rechazo.error, /GitHub no mergeó #7 \(HTTP 405\): Pull Request is not mergeable/);
+  assert.doesNotMatch(rechazo.error, /revisá el estado/);
+
+  // A 5xx with a JSON body is just as ambiguous: it also says to check the PR.
+  const servidor = mergear({ putCrudo: { status: 502, texto: JSON.stringify({ message: 'Server Error' }) } });
+  assert.equal(servidor.codigo, 1);
+  assert.match(servidor.error, /\(HTTP 502\): Server Error\. El merge pudo haber entrado igual: revisá el estado del PR #7 antes de reintentar/);
 });
 
 test('a GitHub read that is not JSON fails naming the HTTP status, and nothing is merged', () => {
