@@ -157,7 +157,9 @@ Se vuelve a correr al clonar, al crear un agente o al traer cambios de otro: ref
 agentes de duck no van ahí: los trae el plugin.
 
 Si el proyecto tiene una base de conocimiento (decisiones de arquitectura, guías del equipo), citala desde
-`convenciones.md` y los agentes la siguen. Si contradice al método, gana la regla del proyecto.
+`convenciones.md` y los agentes la siguen. Si contradice al método, gana la regla del proyecto, con una
+excepción: en modo flujo, una regla de merge a pedido («mergealo») no frena los PRs de la serie, porque
+elegir el flujo ya autorizó esos merges (`METODO.md`, «El merge»).
 
 ## Buenas prácticas que aplica
 
