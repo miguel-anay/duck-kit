@@ -18,12 +18,19 @@ const FETCH_FALSO = `
 const fs = require('fs');
 globalThis.fetch = async (url, opts = {}) => {
   fs.appendFileSync(process.env.MERGES_LOG, (opts.method === 'PUT' ? 'PUT ' : 'GET ') + url + '\\n');
+  if (process.env.GET_CRUDO && opts.method !== 'PUT' && url.endsWith(process.env.GET_CRUDO_FIN)) {
+    return { status: 502, ok: false, text: async () => process.env.GET_CRUDO, json: async () => JSON.parse(process.env.GET_CRUDO) };
+  }
+  if (opts.method === 'PUT' && process.env.PUT_CRUDO) {
+    const { status, texto } = JSON.parse(process.env.PUT_CRUDO);
+    return { status, ok: status < 300, text: async () => texto, json: async () => JSON.parse(texto) };
+  }
   let body;
   if (opts.method === 'PUT') body = { merged: true, sha: 'b'.repeat(40) };
   else if (url.endsWith('/check-runs')) body = JSON.parse(process.env.CHECK_RUNS);
   else if (url.endsWith('/status')) body = JSON.parse(process.env.STATUS);
   else body = { base: { ref: 'main' }, state: 'open', head: { sha: '${SHA}', ref: 'fix/9-x' } };
-  return { json: async () => body };
+  return { status: 200, ok: true, text: async () => JSON.stringify(body), json: async () => body };
 };
 `;
 
@@ -40,6 +47,8 @@ function mergear({
   duck = { git: { ramaBase: 'main', orgGithub: 'org', repos: { api: 'api' } } },
   carpeta = 'api',
   preparar = () => {},
+  putCrudo = null,
+  getCrudo = null,
 } = {}) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'duck-mergear-'));
   temporales.push(raiz);
@@ -59,6 +68,8 @@ function mergear({
       CHECK_RUNS: JSON.stringify(Array.isArray(checkRuns) ? { total_count: checkRuns.length, check_runs: checkRuns } : checkRuns),
       STATUS: JSON.stringify(status),
       MERGES_LOG: log,
+      ...(putCrudo ? { PUT_CRUDO: JSON.stringify(putCrudo) } : {}),
+      ...(getCrudo ? { GET_CRUDO: getCrudo.texto, GET_CRUDO_FIN: getCrudo.fin } : {}),
       GIT_TERMINAL_PROMPT: '0',
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_CONFIG_GLOBAL: '/dev/null',
@@ -148,4 +159,40 @@ test('all check runs in success and a green status merge', () => {
   assert.equal(r.codigo, 0, r.error);
   assert.equal(r.error, '');
   assert.equal(r.merges.length, 1);
+});
+
+test('a merge response that is not JSON fails naming the HTTP status and the start of the body', () => {
+  const vacio = mergear({ putCrudo: { status: 502, texto: '' } });
+  assert.equal(vacio.codigo, 1);
+  assert.match(vacio.error, /mergear-pr: GitHub no mergeó #7: respondió HTTP 502 sin JSON \(cuerpo vacío\)/);
+  // A 5xx may hide a merge that went through: the message says to check the PR before retrying.
+  assert.match(vacio.error, /revisá el estado del PR #7 antes de reintentar/);
+  assert.doesNotMatch(vacio.error, /Unexpected end of JSON input/);
+  assert.equal(vacio.salida, '');
+
+  const html = mergear({ putCrudo: { status: 504, texto: '<html>Gateway Timeout' + ' x'.repeat(300) } });
+  assert.equal(html.codigo, 1);
+  assert.match(html.error, /HTTP 504 sin JSON: <html>Gateway Timeout/);
+  assert.ok(html.error.length < 400, html.error);
+
+  // A JSON refusal keeps its message, now with the HTTP status.
+  const rechazo = mergear({ putCrudo: { status: 405, texto: JSON.stringify({ message: 'Pull Request is not mergeable' }) } });
+  assert.equal(rechazo.codigo, 1);
+  assert.match(rechazo.error, /GitHub no mergeó #7 \(HTTP 405\): Pull Request is not mergeable/);
+  assert.doesNotMatch(rechazo.error, /revisá el estado/);
+
+  // A 5xx with a JSON body is just as ambiguous: it also says to check the PR.
+  const servidor = mergear({ putCrudo: { status: 502, texto: JSON.stringify({ message: 'Server Error' }) } });
+  assert.equal(servidor.codigo, 1);
+  assert.match(servidor.error, /\(HTTP 502\): Server Error\. El merge pudo haber entrado igual: revisá el estado del PR #7 antes de reintentar/);
+});
+
+test('a GitHub read that is not JSON fails naming the HTTP status, and nothing is merged', () => {
+  for (const [fin, que] of [['/pulls/7', 'no se pudo leer el PR #7'], ['/check-runs', 'no se pudieron leer los checks'], ['/status', 'no se pudo leer el status del commit']]) {
+    const r = mergear({ getCrudo: { fin, texto: '<html>Bad Gateway</html>' } });
+    assert.equal(r.codigo, 1, fin);
+    assert.match(r.error, new RegExp(`${que}: respondió HTTP 502 sin JSON: <html>Bad Gateway`), fin);
+    assert.doesNotMatch(r.error, /revisá el estado/, fin);
+    assert.equal(r.merges.length, 0, fin);
+  }
 });
