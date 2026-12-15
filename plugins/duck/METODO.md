@@ -55,7 +55,8 @@ justo antes del primer push de la rama, y bloquea si `origin/<base>` se movió.
    salida de la suite.
    - **Modo tarea: pedir autorización y parar ahí.**
    - **Modo flujo: no se para.** La puerta ya se cruzó al autorizar la serie; el reporte se da igual
-     —breve, uno por tarea— y se sigue al paso 7.
+     —breve, uno por tarea— y se sigue al paso 7, merge incluido, aunque las convenciones del proyecto
+     pidan «mergealo» (ver «El merge», más abajo).
 
 ### Después del sí — corre solo
 
@@ -379,6 +380,11 @@ rama, o con un issue inexistente, cerrado o un `Task` sin HU, el push se deniega
 («mergealo»). En modo tarea, la autorización del paso 6 lo cubre solo si lo dice; un «dale» sin merge
 deja el PR en In Review, esperando revisión. En modo flujo, la serie se autoriza nombrando también el
 merge. Con el CI en rojo no se mergea nunca, ni con el OK del dueño (`mergear-pr.js` ya lo comprueba).
+**Precedencia con las convenciones del proyecto:** en modo flujo autorizado, para los PRs de la serie
+tomada (la bitácora del plan incluida), la autorización del flujo **es** el «mergealo». Una regla del
+proyecto del tipo «el agente no mergea sin que el dueño escriba mergealo» vale para el modo tarea y para
+cualquier PR que no es de la serie; no frena la serie. `modo-elegido.js` lo recuerda en una línea al
+elegir modo flujo cuando las convenciones tienen una regla así.
 Como `<base>` es `main`, «la rama de producción» del modo flujo es la misma troncal: el flujo llega a
 `main` por PR y no hay otra rama más allá.
 

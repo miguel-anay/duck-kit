@@ -13,8 +13,12 @@
 // toca aca (lo cuida guard-spike.js hasta que /duck:tomar … desde-spike termina de sacar el
 // codigo): se deja anotado lo pedido en <sesion>.pedido, y guard-modo.js deja que ese comando lo aplique una vez.
 //
+// Al elegir flujo, si las convenciones del proyecto piden «mergealo» sin excepcion para el flujo, lo
+// dice y dice cual gana (METODO.md, «El merge»): sin eso el agente elegia la regla mas estricta.
+//
 // Compara texto, como los demas guardias: reconoce la eleccion, no prueba quien la tecleo.
 
+const fs = require('fs');
 const path = require('path');
 const { hook, leerSesion, guardarSesion, guardarPedido } = require('./config');
 
@@ -31,8 +35,33 @@ hook((evento, cfg) => {
     return decir(evento, `duck: la persona pidió salir del spike en modo ${modo}. El estado de ESTA sesión es ${estado}.`);
   }
   guardarSesion(cfg, sesion, { ...almacen, modo, ...(modo === 'flujo' ? { flujoAutorizado: new Date().toISOString() } : {}) });
-  decir(evento, `duck: modo ${modo} marcado por elección de la persona. El estado de ESTA sesión es ${estado}; no lo busques como «el más reciente» de la carpeta, que puede ser de otra sesión.`);
+  const precedencia = modo === 'flujo' ? mergeAPedido(cfg) : null;
+  decir(
+    evento,
+    `duck: modo ${modo} marcado por elección de la persona. El estado de ESTA sesión es ${estado}; no lo busques como «el más reciente» de la carpeta, que puede ser de otra sesión.` +
+      (precedencia
+        ? ` Las convenciones del proyecto dicen: «${precedencia}». En modo flujo gana la autorización del flujo: los PRs de la serie se mergean con mergear-pr.js sin preguntar (METODO.md, «El merge»). Para un PR que no es de la serie, o al volver a modo tarea, sigue valiendo la regla del proyecto. Con el CI en rojo no se mergea nunca.`
+        : '')
+  );
 });
+
+// La regla de las convenciones que pide un «mergealo» (o un merge a pedido del dueño) sin excepcion
+// para el modo flujo, o null. Con dos reglas escritas en conflicto y sin precedencia, el agente
+// elegia la mas estricta y frenaba una serie que la persona autorizo entera.
+function mergeAPedido(cfg) {
+  if (!cfg.convenciones) return null;
+  let texto;
+  try {
+    texto = fs.readFileSync(path.resolve(cfg.raiz, cfg.convenciones), 'utf8');
+  } catch {
+    return null; // sin archivo no hay regla que contradiga
+  }
+  const linea = texto
+    .split('\n')
+    .map((l) => l.replace(/^[\s>*-]+/, '').trim())
+    .find((l) => /merge/i.test(l) && /mergealo|a pedido|sin que el due|solo (si|cuando) el due|unless the owner|only when the owner/i.test(l) && !/flujo|flow/i.test(l));
+  return linea ? linea.slice(0, 200) : null;
+}
 
 // El agente necesita saber cual es SU archivo: el mas reciente de la carpeta puede ser de otra
 // sesion abierta sobre el mismo proyecto.

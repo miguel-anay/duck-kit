@@ -110,6 +110,33 @@ test('modo-elegido leaves its authorization next to flow mode and removes it wit
   assert.equal('flujoAutorizado' in leerSesion(raiz, 's1'), false);
 });
 
+test('modo-elegido says flow mode wins over a merge-on-request rule in the conventions, for the PRs of the series only', () => {
+  const fs = require('fs');
+  const con = (reglas) => {
+    const raiz = proyecto({ ...JIRA, convenciones: '.claude/duck/convenciones.md' });
+    if (reglas !== null) {
+      fs.mkdirSync(path.join(raiz, '.claude', 'duck'), { recursive: true });
+      fs.writeFileSync(path.join(raiz, '.claude', 'duck', 'convenciones.md'), `# Convenciones\n\n## Reglas que no se negocian\n\n${reglas}\n`);
+    }
+    escribirSesion(raiz, 's1', { tareas: TAREAS, modo: 'tarea' });
+    return raiz;
+  };
+  const texto = (r) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+  const regla = '- El agente nunca mergea su propio PR sin que el dueño escriba «mergealo» para ese PR.';
+
+  const flujo = texto(correr('modo-elegido.js', con(regla), respondio('Modo flujo')));
+  assert.match(flujo, /nunca mergea su propio PR sin que el dueño escriba «mergealo»/);
+  assert.match(flujo, /En modo flujo gana la autorización del flujo: los PRs de la serie se mergean con mergear-pr\.js sin preguntar/);
+  assert.match(flujo, /PR que no es de la serie.*sigue valiendo la regla del proyecto/);
+  assert.match(flujo, /CI en rojo/);
+
+  // Task mode, no such rule, a rule that already excepts flow mode, or no conventions file: no line.
+  assert.doesNotMatch(texto(correr('modo-elegido.js', con(regla), respondio('Modo tarea'))), /gana la autorización del flujo/);
+  for (const otra of ['- Los commits van en inglés.', '- Merge solo con «mergealo», salvo en modo flujo.', null]) {
+    assert.doesNotMatch(texto(correr('modo-elegido.js', con(otra), respondio('Modo flujo'))), /gana la autorización del flujo/, String(otra));
+  }
+});
+
 // --- guard-modo: the agent cannot turn flow mode on by hand ---
 
 const editar = (archivo, nuevo, viejo = '"modo": "tarea"') => ({
